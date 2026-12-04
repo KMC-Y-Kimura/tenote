@@ -2,6 +2,7 @@ import "fake-indexeddb/auto";
 import { test } from "node:test";
 import { strictEqual } from "node:assert";
 import { Window } from "happy-dom";
+import type { HTMLButtonElement as HappyButton } from "happy-dom";
 import { DocumentWorkspace } from "../src/ui/documents/document-workspace.ts";
 import { IndexedDbDocumentRepository } from "../src/infrastructure/indexeddb-document-repository.ts";
 import { MemoryDocumentRepository } from "../src/infrastructure/memory-document-repository.ts";
@@ -52,7 +53,7 @@ test("一覧、保存、再編集、削除を保存先と結び、未保存時�
   button("二つ目").click();
   await delay();
   strictEqual(current!.id, "2");
-  root.querySelector<HTMLButtonElement>('[aria-label="「一つ目」を削除"]')!.click();
+  root.querySelector<HappyButton>('[aria-label="「一つ目」を削除"]')!.click();
   button("削除する").click();
   await delay();
   strictEqual((await repo.get("1")).ok, false);
@@ -94,7 +95,7 @@ test("読み込み中の編集を失わず、削除中の編集も未保存と�
   button("文書").click();
   finishGet!({ ok: true, value: doc });
   await delay();
-  root.querySelector<HTMLButtonElement>('[aria-label="「文書」を削除"]')!.click();
+  root.querySelector<HappyButton>('[aria-label="「文書」を削除"]')!.click();
   button("削除する").click();
   change!({ ...current!, text: "削除中の変更" });
   finishDelete!({ ok: true, value: undefined });
@@ -154,7 +155,7 @@ test("削除前に開始した一覧取得が遅れても削除済み文書を�
   await workspace.refresh();
   deferred = true;
   const stale = workspace.refresh();
-  root.querySelector<HTMLButtonElement>('[aria-label="「古い一覧」を削除"]')!.click();
+  root.querySelector<HappyButton>('[aria-label="「古い一覧」を削除"]')!.click();
   Array.from(root.querySelectorAll("button")).find((item) => item.textContent === "削除する")!.click();
   await delay();
   finishList!({ ok: true, value: [doc] });
@@ -193,7 +194,7 @@ test("削除中は保存を開始できず、削除中の編集は削除後に�
   const button = (name: string) => Array.from(root.querySelectorAll("button")).find((item) => item.textContent === name)!;
   button("文書").click();
   await delay();
-  root.querySelector<HTMLButtonElement>('[aria-label="「文書」を削除"]')!.click();
+  root.querySelector<HappyButton>('[aria-label="「文書」を削除"]')!.click();
   button("削除する").click();
   change!({ ...current!, text: "削除中に編集" });
   strictEqual(button("保存").disabled, true);

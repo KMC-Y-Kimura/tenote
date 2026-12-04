@@ -71,3 +71,38 @@ test("同じ属性が隣接する連続入力では範囲をまとめる", () =>
   const removed = replaceText(inserted, 500, 501, "", typed);
   deepStrictEqual(removed.spans, [{ start: 0, end: 1000, ...typed }]);
 });
+
+test("様々な位置への連続編集でも各文字の属性が維持される", () => {
+  type Unit = { char: string; attribute: string | null };
+  const choices = [typed, pasted, { kind: "unknown" as const, speed: "unknown" as const }];
+  const inserts = ["", "a", "日", "😀", "\nX", "日本語"];
+  let seed = 42;
+  const random = (limit: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed % limit;
+  };
+  let doc: TenoteDocument = { ...original(), text: "a😀b", spans: [{ start: 1, end: 3, ...pasted }] };
+  let units: Unit[] = doc.text.split("").map((char, index) => ({
+    char, attribute: index >= 1 && index < 3 ? "pasted:unknown" : null,
+  }));
+  for (let step = 0; step < 2000; step++) {
+    const a = random(units.length + 1);
+    const b = random(units.length + 1);
+    const start = Math.min(a, b);
+    const end = Math.max(a, b);
+    const text = inserts[random(inserts.length)];
+    const attribute = choices[random(choices.length)];
+    const added = text.split("").map((char) => ({ char, attribute: `${attribute.kind}:${attribute.speed}` }));
+    units = [...units.slice(0, start), ...added, ...units.slice(end)];
+    doc = replaceText(doc, start, end, text, attribute);
+    strictEqual(doc.text, units.map((unit) => unit.char).join(""), `本文: step ${step}`);
+    const actual: (string | null)[] = Array(doc.text.length).fill(null);
+    let previousEnd = 0;
+    for (const span of doc.spans) {
+      strictEqual(span.start >= previousEnd && span.end <= doc.text.length && span.start < span.end, true, `範囲: step ${step}`);
+      for (let index = span.start; index < span.end; index++) actual[index] = `${span.kind}:${span.speed}`;
+      previousEnd = span.end;
+    }
+    deepStrictEqual(actual, units.map((unit) => unit.attribute), `属性: step ${step}`);
+  }
+});

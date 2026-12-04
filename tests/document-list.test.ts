@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import { strictEqual } from "node:assert";
 import { Window } from "happy-dom";
+import type { HTMLButtonElement as HappyButton } from "happy-dom";
 import { DocumentList } from "../src/ui/documents/document-list.ts";
 import type { Result, TenoteDocument } from "../src/contracts/document.ts";
 
@@ -27,11 +28,11 @@ test("文書を識別して開き、削除の取り消し・失敗後の再試�
   const button = (label: string) => Array.from(root.querySelectorAll("button")).find((item) => item.textContent === label)!;
   button("二つ目").click();
   strictEqual(opened, "2");
-  root.querySelector<HTMLButtonElement>('[aria-label="「二つ目」を削除"]')!.click();
+  root.querySelector<HappyButton>('[aria-label="「二つ目」を削除"]')!.click();
   strictEqual(root.textContent?.includes("二つ目」を削除しますか"), true);
   button("キャンセル").click();
   strictEqual(attempts, 0);
-  root.querySelector<HTMLButtonElement>('[aria-label="「二つ目」を削除"]')!.click();
+  root.querySelector<HappyButton>('[aria-label="「二つ目」を削除"]')!.click();
   button("削除する").click();
   await window.happyDOM.waitUntilComplete();
   strictEqual(root.querySelector('[role="alert"]')?.textContent?.includes("削除できませんでした"), true);
