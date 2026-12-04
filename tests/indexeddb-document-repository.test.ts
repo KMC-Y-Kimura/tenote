@@ -43,3 +43,33 @@ test("保存領域にアクセスできない場合は失敗を返す", async ()
     Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: original });
   }
 });
+
+test("更新日時は実在する UTC の ISO 8601 として保存する", async () => {
+  const repo = new IndexedDbDocumentRepository("test-dates");
+  const doc = { id: "1", title: "", text: "文", spans: [], updatedAt: "2026-01-01T00:00:00Z" };
+  for (const value of ["2026-01-01T00:00:00Z", "2026-01-01T00:00:00.123Z", "2026-01-01T00:00:00+00:00"]) {
+    strictEqual((await repo.save({ ...doc, updatedAt: value })).ok, true, value);
+  }
+  for (const value of ["1", "2026-01-01", "2026-01-01T00:00:00", "2026-01-01T00:00:00+09:00", "2026-02-29T00:00:00Z", "2026-01-01T24:00:00Z"]) {
+    deepStrictEqual(await repo.save({ ...doc, updatedAt: value }), { ok: false, error: "invalid_data" }, value);
+  }
+});
+
+test("書き込み要求が成功しても取引が中断されたら成功扱いにせず以前の内容を残す", async () => {
+  const repo = new IndexedDbDocumentRepository("test-aborted-write");
+  const doc = { id: "1", title: "", text: "保存済み", spans: [], updatedAt: "2026-01-01T00:00:00Z" };
+  strictEqual((await repo.save(doc)).ok, true);
+  const originalPut = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (value, key) {
+    const request = originalPut.call(this, value, key);
+    request.addEventListener("success", () => this.transaction.abort(), { once: true });
+    return request;
+  };
+  try {
+    deepStrictEqual(await repo.save({ ...doc, text: "保存されない変更" }), { ok: false, error: "unavailable" });
+  } finally {
+    IDBObjectStore.prototype.put = originalPut;
+  }
+  const result = await repo.get("1");
+  strictEqual(result.ok && result.value.text, "保存済み");
+});

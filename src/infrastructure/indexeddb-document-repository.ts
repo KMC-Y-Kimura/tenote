@@ -4,11 +4,20 @@ const storeName = "documents";
 const kinds = new Set(["typed", "pasted", "unknown"]);
 const speeds = new Set(["slow", "medium", "fast", "unknown"]);
 
+/** UTC の日付時刻として解釈でき、存在しない日付を正規化していないことを確認する。 */
+function isUtcTimestamp(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]00:00)$/.exec(value);
+  if (!match) return false;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 19) === match[1];
+}
+
 function isDocument(value: unknown): value is TenoteDocument {
   if (typeof value !== "object" || value === null) return false;
   const doc = value as Record<string, unknown>;
   if (typeof doc.id !== "string" || !doc.id || typeof doc.title !== "string" || typeof doc.text !== "string" ||
-      typeof doc.updatedAt !== "string" || !Number.isFinite(Date.parse(doc.updatedAt)) || !Array.isArray(doc.spans)) return false;
+      !isUtcTimestamp(doc.updatedAt) || !Array.isArray(doc.spans)) return false;
   const text = doc.text;
   const ranges: { start: number; end: number }[] = [];
   const valid = doc.spans.every((span: unknown) => {
