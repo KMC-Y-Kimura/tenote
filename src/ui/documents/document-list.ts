@@ -1,9 +1,11 @@
-import type { Result, TenoteDocument } from "../../contracts/document.ts";
+import type { TenoteDocument } from "../../contracts/document.ts";
+import type { CheckedDeleteResult } from "../../core/checked-document-repository.ts";
 
 export interface DocumentListActions {
   onCreate(): void;
   onOpen(id: string): void;
-  onDelete(id: string): Promise<Result<void>>;
+  onDelete(expected: TenoteDocument): Promise<CheckedDeleteResult>;
+  onRefresh(): void;
 }
 
 /** 一覧の表示と削除確認。取得、未保存の確認、編集画面への遷移は呼び出し側が担う。 */
@@ -12,6 +14,7 @@ export class DocumentList {
   private confirmingId: string | null = null;
   private pending = false;
   private error = "";
+  private conflict = false;
   private readonly root: HTMLElement;
   private readonly actions: DocumentListActions;
 
@@ -35,20 +38,22 @@ export class DocumentList {
     return button;
   }
 
-  private async deleteDocument(id: string): Promise<void> {
+  private async deleteDocument(document: TenoteDocument): Promise<void> {
     if (this.pending) return;
     this.pending = true;
     this.error = "";
+    this.conflict = false;
     this.render();
-    let result: Result<void>;
-    try { result = await this.actions.onDelete(id); }
+    let result: CheckedDeleteResult;
+    try { result = await this.actions.onDelete(structuredClone(document)); }
     catch { result = { ok: false, error: "unavailable" }; }
     this.pending = false;
     if (result.ok) {
-      this.documents = this.documents.filter((doc) => doc.id !== id);
+      this.documents = this.documents.filter((doc) => doc.id !== document.id);
       this.confirmingId = null;
     } else {
-      this.error = "削除できませんでした。もう一度お試しください。";
+      this.conflict = result.error === "conflict";
+      this.error = this.conflict ? "別の場所で文書が変更または削除されたため、削除しませんでした。一覧を再読み込みしてください。" : "削除できませんでした。もう一度お試しください。";
     }
     this.render();
     this.root.querySelector<HTMLButtonElement>(result.ok ? "[data-create]" : "[data-confirm-delete]")?.focus();
@@ -78,11 +83,12 @@ export class DocumentList {
           const question = doc.createElement("p");
           question.textContent = `「${name}」を削除しますか？ 削除後は復元できません。`;
           item.append(question);
-          const confirm = this.button("削除する", () => { void this.deleteDocument(document.id); });
+          const confirm = this.button("削除する", () => { void this.deleteDocument(document); });
           confirm.dataset.confirmDelete = "";
           item.append(confirm, this.button("キャンセル", () => {
             this.confirmingId = null;
             this.error = "";
+            this.conflict = false;
             this.render();
             Array.from(this.root.querySelectorAll<HTMLButtonElement>("button[data-delete-id]"))
               .find((button) => button.dataset.deleteId === document.id)?.focus();
@@ -91,6 +97,7 @@ export class DocumentList {
           const remove = this.button("削除", () => {
             this.confirmingId = document.id;
             this.error = "";
+            this.conflict = false;
             this.render();
             this.root.querySelector<HTMLButtonElement>("[data-confirm-delete]")?.focus();
           });
@@ -107,6 +114,13 @@ export class DocumentList {
       error.setAttribute("role", "alert");
       error.textContent = this.error;
       section.append(error);
+      if (this.conflict) section.append(this.button("一覧を再読み込み", () => {
+        this.confirmingId = null;
+        this.error = "";
+        this.conflict = false;
+        this.actions.onRefresh();
+        this.render();
+      }));
     }
     this.root.replaceChildren(section);
   }

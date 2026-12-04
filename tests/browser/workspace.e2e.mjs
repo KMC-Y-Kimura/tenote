@@ -75,6 +75,44 @@ test("実ブラウザで保存・再読み込み・再試行・削除を確認�
     deepStrictEqual(restored.value.spans, [
       { start: 0, end: 1, kind: "typed", speed: "fast" }, { start: 1, end: 3, kind: "pasted", speed: "unknown" },
     ]);
+
+    // 同じ保存領域を使う2タブで、古い文書からの保存を拒否する。
+    await page.getByRole("button", { name: "新しい文書" }).click();
+    await page.getByLabel("タイトル").fill("競合検証");
+    await page.getByLabel("本文").fill("初期");
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await page.getByText("保存しました。").waitFor();
+    const second = await context.newPage();
+    await second.goto(url);
+    await second.getByRole("button", { name: "競合検証", exact: true }).click();
+    await page.getByLabel("本文").fill("先に保存した内容");
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await page.getByText("保存しました。").waitFor();
+    await second.getByRole("button", { name: "「競合検証」を削除" }).click();
+    await second.getByRole("button", { name: "削除する", exact: true }).click();
+    await second.getByText(/別の場所で文書が変更または削除されたため、削除しませんでした/).waitFor();
+    await second.getByRole("button", { name: "一覧を再読み込み" }).click();
+    await second.getByRole("button", { name: "競合検証", exact: true }).waitFor();
+    await second.getByLabel("本文").fill("後からの未保存の内容");
+    await second.getByRole("button", { name: "保存", exact: true }).click();
+    await second.getByText(/別の場所で文書が変更または削除されたため保存できません/).waitFor();
+    strictEqual(await second.getByLabel("本文").inputValue(), "後からの未保存の内容");
+    await second.getByLabel("本文").fill("さらに編集した未保存の内容");
+    await second.getByText(/別の場所で文書が変更または削除されたため保存できません/).waitFor();
+    await second.getByRole("button", { name: "保存", exact: true }).click();
+    await second.getByText(/別の場所で文書が変更または削除されたため保存できません/).waitFor();
+    await page.reload();
+    await page.getByRole("button", { name: "競合検証", exact: true }).click();
+    strictEqual(await page.getByLabel("本文").inputValue(), "先に保存した内容");
+    strictEqual(await second.getByLabel("本文").inputValue(), "さらに編集した未保存の内容");
+    await page.getByRole("button", { name: "「競合検証」を削除" }).click();
+    await page.getByRole("button", { name: "削除する", exact: true }).click();
+    await page.getByRole("button", { name: "競合検証", exact: true }).waitFor({ state: "detached" });
+    await second.getByRole("button", { name: "保存", exact: true }).click();
+    await second.getByText(/別の場所で文書が変更または削除されたため保存できません/).waitFor();
+    strictEqual(await second.getByLabel("本文").inputValue(), "さらに編集した未保存の内容");
+    await page.reload();
+    strictEqual(await page.getByRole("button", { name: "競合検証", exact: true }).count(), 0);
     await context.close();
   } finally {
     if (browser) await browser.close();

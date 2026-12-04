@@ -1,6 +1,7 @@
-import type { DocumentRepository, Result, TenoteDocument } from "../contracts/document.ts";
+import type { TenoteDocument } from "../contracts/document.ts";
 import type { EditorState } from "../contracts/editor.ts";
 import { cloneDocument } from "./clone-document.ts";
+import type { CheckedDocumentRepository, CheckedSaveResult } from "./checked-document-repository.ts";
 
 /** 単一文書の編集中状態と保存結果を管理する。画面に依存しない。 */
 export class DocumentSession {
@@ -8,9 +9,10 @@ export class DocumentSession {
   private revision = 0;
   private sessionId = 0;
   private saving = false;
-  private readonly repository: DocumentRepository;
+  private readonly repository: CheckedDocumentRepository;
+  private baseline: TenoteDocument | null = null;
 
-  constructor(repository: DocumentRepository) {
+  constructor(repository: CheckedDocumentRepository) {
     this.repository = repository;
   }
 
@@ -23,12 +25,22 @@ export class DocumentSession {
     this.sessionId++;
     this.revision = 0;
     this.state = { document: cloneDocument(document), isDirty: isNew, saveStatus: "idle" };
+    this.baseline = isNew ? null : cloneDocument(document);
   }
 
   clear(): void {
     this.sessionId++;
     this.revision = 0;
     this.state = { document: null, isDirty: false, saveStatus: "idle" };
+    this.baseline = null;
+  }
+
+  /** この画面が保存済み文書を削除した後に残った編集中の内容を、新規保存可能にする。 */
+  markDeleted(id: string): void {
+    if (this.state.document?.id !== id) return;
+    this.baseline = null;
+    this.state.isDirty = true;
+    this.state.saveStatus = "idle";
   }
 
   update(document: TenoteDocument): void {
@@ -41,22 +53,23 @@ export class DocumentSession {
     if (!this.saving) this.state.saveStatus = "idle";
   }
 
-  async save(): Promise<Result<TenoteDocument>> {
+  async save(): Promise<CheckedSaveResult> {
     if (!this.state.document || this.saving) return { ok: false, error: "unavailable" };
     const document = cloneDocument(this.state.document);
     const sessionId = this.sessionId;
     const revision = this.revision;
     this.saving = true;
     this.state.saveStatus = "saving";
-    let result: Result<TenoteDocument>;
+    let result: CheckedSaveResult;
     try {
-      result = await this.repository.save(document);
+      result = await this.repository.saveIfUnchanged(document, this.baseline);
     } catch {
       result = { ok: false, error: "unavailable" };
     } finally {
       this.saving = false;
     }
     if (this.sessionId === sessionId) {
+      if (result.ok) this.baseline = cloneDocument(result.value);
       this.state.saveStatus = result.ok ? (this.revision === revision ? "saved" : "idle") : "error";
       if (result.ok && this.revision === revision) this.state.isDirty = false;
       else this.state.isDirty = true;
