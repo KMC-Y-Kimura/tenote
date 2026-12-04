@@ -146,3 +146,22 @@ test("不正な編集状態を拒否し、元に戻す・やり直す履歴を�
   deepStrictEqual(history.undo(), start);
   throws(() => new DocumentHistory(invalid), /入力属性が不正/);
 });
+
+test("重複範囲と直接入力以外の速度を拒否して履歴を保持する", () => {
+  const start = original();
+  const history = new DocumentHistory(start);
+  const changed = replaceText(start, 0, 0, "X", typed);
+  history.apply(changed);
+  history.undo();
+  const invalidStates: TenoteDocument[] = [
+    { ...start, spans: [{ start: 3, end: 5, ...pasted }, { start: 0, end: 4, ...typed }] },
+    { ...start, spans: [{ start: 0, end: 1, kind: "pasted", speed: "fast" }] },
+    { ...start, spans: [{ start: 0, end: 1, kind: "unknown", speed: "slow" }] },
+  ];
+  for (const invalid of invalidStates) {
+    throws(() => new DocumentHistory(invalid), /入力属性が不正/);
+    throws(() => history.apply(invalid), /入力属性が不正/);
+    deepStrictEqual(history.snapshot(), start);
+  }
+  deepStrictEqual(history.redo(), changed);
+});

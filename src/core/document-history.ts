@@ -16,7 +16,19 @@ interface HistorySnapshot {
 
 function validateSpan(span: TextSpan, textLength: number): void {
   if (!kinds.includes(span.kind) || !speeds.includes(span.speed) || !Number.isInteger(span.start) ||
-      !Number.isInteger(span.end) || span.start < 0 || span.start >= span.end || span.end > textLength) {
+      !Number.isInteger(span.end) || span.start < 0 || span.start >= span.end || span.end > textLength ||
+      (span.kind !== "typed" && span.speed !== "unknown")) {
+    throw new Error("履歴に保存する入力属性が不正です");
+  }
+}
+
+function validateSpans(document: TenoteDocument): void {
+  document.spans.forEach((span) => validateSpan(span, document.text.length));
+  // 並び順は契約上任意なので、必要な場合だけ複製して並べ替える。
+  const spans = document.spans;
+  const ordered = spans.every((span, index) => index === 0 || spans[index - 1].start <= span.start)
+    ? spans : [...spans].sort((a, b) => a.start - b.start);
+  if (ordered.some((span, index) => index > 0 && ordered[index - 1].end > span.start)) {
     throw new Error("履歴に保存する入力属性が不正です");
   }
 }
@@ -55,7 +67,7 @@ export class DocumentHistory {
   private future: HistorySnapshot[] = [];
 
   constructor(initial: TenoteDocument) {
-    initial.spans.forEach((span) => validateSpan(span, initial.text.length));
+    validateSpans(initial);
     this.current = cloneDocument(initial);
   }
 
@@ -67,7 +79,7 @@ export class DocumentHistory {
     if (next.id !== this.current.id) throw new Error("別の文書を同じ編集履歴に追加できません");
     // 不正な次状態を受け入れると、その後の undo で現在状態を保存できなくなる。
     // 先に検証・複製し、失敗時は現在状態と履歴を変えない。
-    next.spans.forEach((span) => validateSpan(span, next.text.length));
+    validateSpans(next);
     const current = cloneDocument(next);
     const previous = pack(this.current);
     this.past.push(previous);
