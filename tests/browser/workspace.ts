@@ -21,7 +21,7 @@ const workspace = new DocumentWorkspace(root, new IndexedDbDocumentRepository("t
     textLabel.append(text);
     editorRoot.append(titleLabel, textLabel);
     const changed = () => {
-      current = { ...current, title: title.value, text: text.value, spans: [] };
+      current = { ...current, title: title.value, text: text.value, spans: text.value === current.text ? current.spans : [] };
       onChange(current);
     };
     title.addEventListener("input", changed);

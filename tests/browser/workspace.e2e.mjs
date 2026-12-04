@@ -113,6 +113,43 @@ test("実ブラウザで保存・再読み込み・再試行・削除を確認�
     strictEqual(await second.getByLabel("本文").inputValue(), "さらに編集した未保存の内容");
     await page.reload();
     strictEqual(await page.getByRole("button", { name: "競合検証", exact: true }).count(), 0);
+
+    // 本文の属性を持つ文書で競合させ、別文書としての退避後に属性が残ることを確認する。
+    const editorA = await context.newPage();
+    const editorB = await context.newPage();
+    await editorA.goto(url);
+    await editorA.evaluate(async () => {
+      const { IndexedDbDocumentRepository } = await import("/src/infrastructure/indexeddb-document-repository.ts");
+      const repo = new IndexedDbDocumentRepository("tenote-workspace-test");
+      const doc = { id: "copy-recovery-test", title: "属性付き競合", text: "あ😀", updatedAt: "2026-01-01T00:00:00.000Z", spans: [
+        { start: 0, end: 1, kind: "typed", speed: "fast" }, { start: 1, end: 3, kind: "pasted", speed: "unknown" },
+      ] };
+      const saved = await repo.saveIfUnchanged(doc, null);
+      if (!saved.ok) throw new Error(`テスト文書の保存失敗: ${saved.error}`);
+    });
+    await editorA.reload();
+    await editorA.getByRole("button", { name: "属性付き競合", exact: true }).click();
+    await editorB.goto(url);
+    await editorB.getByRole("button", { name: "属性付き競合", exact: true }).click();
+    await editorA.getByLabel("タイトル").fill("先行更新");
+    await editorA.getByRole("button", { name: "保存", exact: true }).click();
+    await editorA.getByText("保存しました。").waitFor();
+    await editorB.getByLabel("タイトル").fill("後続編集");
+    await editorB.getByRole("button", { name: "保存", exact: true }).click();
+    await editorB.getByText(/別の場所で文書が変更または削除されたため保存できません/).waitFor();
+    await editorB.getByRole("button", { name: "別の文書として保存" }).click();
+    await editorB.getByText(/別の文書として保存しました。現在の元文書の編集は未保存のままです/).waitFor();
+    const recovered = await editorA.evaluate(async () => {
+      const { IndexedDbDocumentRepository } = await import("/src/infrastructure/indexeddb-document-repository.ts");
+      const result = await new IndexedDbDocumentRepository("tenote-workspace-test").list();
+      if (!result.ok) throw new Error(`一覧取得失敗: ${result.error}`);
+      return result.value.find((document) => document.title === "後続編集（コピー）");
+    });
+    strictEqual(recovered?.text, "あ😀");
+    deepStrictEqual(recovered?.spans, [
+      { start: 0, end: 1, kind: "typed", speed: "fast" }, { start: 1, end: 3, kind: "pasted", speed: "unknown" },
+    ]);
+    strictEqual(await editorB.getByLabel("タイトル").inputValue(), "後続編集");
     await context.close();
   } finally {
     if (browser) await browser.close();

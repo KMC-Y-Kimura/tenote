@@ -240,3 +240,43 @@ test("古い編集画面から遅れて届いた変更で新しい文書を上�
   callbacks[1]({ ...current!, text: "破棄後の変更" });
   await window.happyDOM.close();
 });
+
+test("保存競合時に属性を含む編集を別文書として退避できる", async () => {
+  const window = new Window();
+  const root = window.document.createElement("main");
+  window.document.body.append(root);
+  const original: TenoteDocument = { id: "1", title: "元文書", text: "元", spans: [], updatedAt: "2026-01-01T00:00:00.000Z" };
+  const repo = new MemoryDocumentRepository();
+  await repo.save(original);
+  let current: TenoteDocument | null = null;
+  let change: ((document: TenoteDocument) => void) | null = null;
+  const workspace = new DocumentWorkspace(root as unknown as HTMLElement, repo, {
+    createId: () => "copy-1", now: () => original.updatedAt, confirmDiscard: () => true,
+    mountEditor(_root, state, onChange) {
+      current = state.document;
+      change = onChange;
+      return { update(next) { current = next.document; }, destroy() { current = null; } };
+    },
+  });
+  const button = (name: string) => Array.from(root.querySelectorAll("button")).find((item) => item.textContent === name)!;
+  await workspace.refresh();
+  button("元文書").click();
+  await delay();
+  change!({ ...current!, text: "編集", spans: [{ start: 0, end: 2, kind: "pasted", speed: "unknown" }] });
+  await repo.save({ ...original, text: "別" });
+  button("保存").click();
+  await delay();
+  strictEqual(button("別の文書として保存").hidden, false);
+  button("別の文書として保存").click();
+  await delay();
+  const copy = await repo.get("copy-1");
+  strictEqual(copy.ok && copy.value.text, "編集");
+  strictEqual(copy.ok && copy.value.spans[0].kind, "pasted");
+  strictEqual(root.textContent?.includes("元文書の編集は未保存"), true);
+  strictEqual(current!.id, original.id);
+  strictEqual(current!.text, "編集");
+  const savedOriginal = await repo.get(original.id);
+  strictEqual(savedOriginal.ok && savedOriginal.value.text, "別");
+  workspace.destroy();
+  await window.happyDOM.close();
+});

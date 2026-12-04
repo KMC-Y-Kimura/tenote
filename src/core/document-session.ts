@@ -76,4 +76,32 @@ export class DocumentSession {
     }
     return result;
   }
+
+  /** 現在の編集を別 ID に保存し、編集中の元文書やその基準は変更しない。 */
+  async saveCopy(id: string, updatedAt: string): Promise<CheckedSaveResult> {
+    if (!this.state.document || this.saving) return { ok: false, error: "unavailable" };
+    if (!id || id === this.state.document.id) return { ok: false, error: "invalid_data" };
+    const original = cloneDocument(this.state.document);
+    const title = original.title.trim() ? original.title : "無題の文書";
+    const copy: TenoteDocument = { ...original, id, title: `${title}（コピー）`, updatedAt };
+    const sessionId = this.sessionId;
+    const revision = this.revision;
+    const wasDirty = this.state.isDirty;
+    this.saving = true;
+    this.state.saveStatus = "saving";
+    let result: CheckedSaveResult;
+    try {
+      result = await this.repository.saveIfUnchanged(copy, null);
+    } catch {
+      result = { ok: false, error: "unavailable" };
+    } finally {
+      this.saving = false;
+    }
+    if (this.sessionId === sessionId) {
+      this.state.saveStatus = result.ok ? "idle" : "error";
+      // 元文書の未保存状態と、保存中の追加編集はそのまま保持する。
+      this.state.isDirty = wasDirty || this.revision !== revision;
+    }
+    return result;
+  }
 }

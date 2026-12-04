@@ -177,10 +177,16 @@ export class DocumentWorkspace {
     save.dataset.save = "";
     save.textContent = "保存";
     save.addEventListener("click", () => { void this.save(); });
+    const saveCopy = dom.createElement("button");
+    saveCopy.type = "button";
+    saveCopy.dataset.saveCopy = "";
+    saveCopy.textContent = "別の文書として保存";
+    saveCopy.hidden = true;
+    saveCopy.addEventListener("click", () => { void this.saveCopy(); });
     const state = dom.createElement("p");
     state.dataset.saveStatus = "";
     state.setAttribute("role", "status");
-    this.editorArea.append(editorRoot, save, state);
+    this.editorArea.append(editorRoot, save, saveCopy, state);
     this.editor = this.options.mountEditor(editorRoot, this.session.snapshot(), (document) => {
       if (this.disposed || generation !== this.editorGeneration) return;
       this.editVersion++;
@@ -198,8 +204,13 @@ export class DocumentWorkspace {
     if (!status) return;
     const save = this.editorArea.querySelector<HTMLButtonElement>("[data-save]");
     if (save) save.disabled = this.saving || this.deleting;
+    const copy = this.editorArea.querySelector<HTMLButtonElement>("[data-save-copy]");
+    if (copy) {
+      copy.hidden = !this.saveConflict;
+      copy.disabled = this.saving || this.deleting;
+    }
     status.textContent = state.saveStatus === "saving" ? "保存中…" : this.saveConflict ?
-      "別の場所で文書が変更または削除されたため保存できません。編集内容は未保存です。必要なら本文をコピーし、文書を開き直してください。" :
+      "別の場所で文書が変更または削除されたため保存できません。編集内容は未保存です。別の文書として保存するか、内容を控えて開き直してください。" :
       state.saveStatus === "error" ? "保存できませんでした。保存を押して再試行してください。" :
       state.isDirty ? "未保存の変更があります。" : state.saveStatus === "saved" ? "保存しました。" : "";
   }
@@ -215,5 +226,39 @@ export class DocumentWorkspace {
     this.saveConflict = !result.ok && result.error === "conflict";
     this.updateEditorState();
     if (result.ok) await this.refresh();
+  }
+
+  private async saveCopy(): Promise<void> {
+    if (!this.saveConflict || this.saving || this.deleting) return;
+    const version = this.editVersion;
+    let id: string;
+    let updatedAt: string;
+    try {
+      id = this.options.createId();
+      updatedAt = this.options.now();
+    } catch {
+      this.status.textContent = "別の文書を作成できませんでした。編集内容は未保存です。";
+      return;
+    }
+    this.saving = true;
+    const pending = this.session.saveCopy(id, updatedAt);
+    this.updateEditorState();
+    const result = await pending;
+    this.saving = false;
+    if (this.disposed) return;
+    this.updateEditorState();
+    if (!result.ok) {
+      this.status.textContent = "別の文書として保存できませんでした。編集内容は未保存です。";
+      return;
+    }
+    await this.refresh();
+    if (this.disposed) return;
+    if (!this.retryList.hidden) {
+      this.status.textContent = "別の文書として保存しましたが、一覧を読み込めませんでした。一覧を再試行してください。";
+      return;
+    }
+    this.status.textContent = version === this.editVersion ?
+      "別の文書として保存しました。現在の元文書の編集は未保存のままです。" :
+      "別の文書に保存した後も編集がありました。追加の変更は未保存です。";
   }
 }
