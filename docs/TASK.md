@@ -21,3 +21,4 @@
 ## タスク
 
 - [x] R1-001 TASK.mdの記述規約を整える @suzukihinata-dev
+- [ ] R1-002 完了済みタスクをARCHIVE.mdへ移行する @suzukihinata-dev
