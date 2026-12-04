@@ -6,7 +6,7 @@
 
 ## 文書と文字属性
 
-`TenoteDocument` は `id`、`title`、`text`、`spans`、`updatedAt` を持つ。`updatedAt` は UTC の ISO 8601 文字列。`TextSpan` は `{ start, end, kind, speed }`。範囲は JavaScript の文字列と同じ UTF-16 コード単位で開始を含み終了を含まない。絵文字等は複数単位になり得る。範囲は `0 <= start < end <= text.length` を満たし、重ならないものとする。属性のない範囲は不明として扱う。`kind` は `typed | pasted | unknown`、`speed` は `slow | medium | fast | unknown`。貼り付けや測定不能の場合の速度は `unknown` とする。境界値・色は [初期版の設計案](INITIAL-DESIGN-PROPOSAL.md) に定め、日本語入力の判定は未決定。各操作時の範囲更新も今後実装する。
+`TenoteDocument` は `id`、`title`、`text`、`spans`、`updatedAt` を持つ。`updatedAt` は UTC の ISO 8601 文字列。`TextSpan` は `{ start, end, kind, speed }`。範囲は JavaScript の文字列と同じ UTF-16 コード単位で開始を含み終了を含まない。絵文字等は複数単位になり得る。範囲は `0 <= start < end <= text.length` を満たし、重ならないものとする。属性のない範囲は不明として扱う。`kind` は `typed | pasted | unknown`、`speed` は `slow | medium | fast | unknown`。貼り付けや測定不能の場合の速度は `unknown` とする。境界値・色は [初期版の設計案](INITIAL-DESIGN-PROPOSAL.md) の暫定値と PR #36 の差異を確認中。日本語入力の判定は未決定。各操作時の範囲更新は部品として実装済みだが、編集画面には未接続。
 
 ## 関数と結果
 
