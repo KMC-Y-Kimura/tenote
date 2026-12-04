@@ -39,8 +39,6 @@
   - 完了条件：測定単位、区分の境界・色、最初の入力と長時間中断後の扱いを記載し、境界値の確認方法を定める。
 - [ ] R1-008 入力方式ごとの属性の扱いを検証して決める @KMC-Y-Kimura ([#10](https://github.com/suzukihinata-dev/tenote/issues/10))
   - 完了条件：日本語変換、貼り付け、音声入力などを対象環境で検証し、測定不能・入力元不明の場合を含めた扱いを記載する。
-- [ ] R1-009 詳細な操作履歴の保存と再生の要否を決める @suzukihinata-dev ([#11](https://github.com/suzukihinata-dev/tenote/issues/11))
-  - 完了条件：表示用の属性と詳細履歴を区別し、収集する場合の目的、粒度、保存期間、説明、削除方法を記載する。
 - [ ] R1-010 対応環境と性能目標を決める @KMC-Y-Kimura ([#12](https://github.com/suzukihinata-dev/tenote/issues/12))
   - 完了条件：対象ブラウザ・端末・入力方式と、対象文字数・測定端末・許容遅延を含む性能の測定条件と目標値を記載する。
 - [ ] R1-011 文書データの保護方針を決める @suzukihinata-dev ([#13](https://github.com/suzukihinata-dev/tenote/issues/13))
