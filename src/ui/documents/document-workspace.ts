@@ -1,6 +1,7 @@
-import type { DocumentRepository, Result, TenoteDocument } from "../../contracts/document.ts";
+import type { Result, TenoteDocument } from "../../contracts/document.ts";
 import type { EditorState } from "../../contracts/editor.ts";
 import { DocumentSession } from "../../core/document-session.ts";
+import type { CheckedDeleteResult, CheckedDocumentRepository } from "../../core/checked-document-repository.ts";
 import { DocumentList } from "./document-list.ts";
 
 /** 編集画面が提供する接続口。入力属性の計算と編集操作は編集画面側が担う。 */
@@ -19,7 +20,7 @@ export interface DocumentWorkspaceOptions {
 /** 保存先・文書一覧・編集画面を結び、未保存の変更と操作結果を管理する。 */
 export class DocumentWorkspace {
   private readonly root: HTMLElement;
-  private readonly repository: DocumentRepository;
+  private readonly repository: CheckedDocumentRepository;
   private readonly options: DocumentWorkspaceOptions;
   private readonly session: DocumentSession;
   private readonly listRoot: HTMLElement;
@@ -30,6 +31,7 @@ export class DocumentWorkspace {
   private editor: WorkspaceEditor | null = null;
   private loading = false;
   private saving = false;
+  private saveConflict = false;
   private deleting = false;
   private editVersion = 0;
   private editorGeneration = 0;
@@ -37,7 +39,7 @@ export class DocumentWorkspace {
   private disposed = false;
   private readonly beforeUnload: (event: BeforeUnloadEvent) => void;
 
-  constructor(root: HTMLElement, repository: DocumentRepository, options: DocumentWorkspaceOptions) {
+  constructor(root: HTMLElement, repository: CheckedDocumentRepository, options: DocumentWorkspaceOptions) {
     this.root = root;
     this.repository = repository;
     this.options = options;
@@ -65,7 +67,8 @@ export class DocumentWorkspace {
     this.list = new DocumentList(this.listRoot, {
       onCreate: () => { void this.create(); },
       onOpen: (id) => { void this.open(id); },
-      onDelete: (id) => this.delete(id),
+      onDelete: (expected) => this.delete(expected),
+      onRefresh: () => { void this.refresh(); },
     });
     this.editorArea.hidden = true;
   }
@@ -128,19 +131,24 @@ export class DocumentWorkspace {
     this.showEditor();
   }
 
-  private async delete(id: string): Promise<Result<void>> {
+  private async delete(expected: TenoteDocument): Promise<CheckedDeleteResult> {
+    const id = expected.id;
     if (this.loading || this.saving || this.deleting || (this.session.snapshot().document?.id === id && !this.canLeave())) {
       return { ok: false, error: "unavailable" };
     }
     const version = this.editVersion;
     this.deleting = true;
     this.updateEditorState();
-    const result = await this.call(() => this.repository.delete(id));
+    let result: CheckedDeleteResult;
+    try { result = await this.repository.deleteIfUnchanged(expected); }
+    catch { result = { ok: false, error: "unavailable" }; }
     this.deleting = false;
     if (this.disposed) return result;
     if (result.ok) this.listRevision++;
     if (result.ok && this.session.snapshot().document?.id === id) {
       if (version !== this.editVersion) {
+        this.session.markDeleted(id);
+        this.saveConflict = false;
         this.status.textContent = "保存されていた文書を削除しました。削除中の編集は未保存です。";
       } else {
         this.editorGeneration++;
@@ -157,6 +165,7 @@ export class DocumentWorkspace {
   }
 
   private showEditor(): void {
+    this.saveConflict = false;
     const generation = ++this.editorGeneration;
     this.editor?.destroy();
     this.editorArea.replaceChildren();
@@ -189,7 +198,8 @@ export class DocumentWorkspace {
     if (!status) return;
     const save = this.editorArea.querySelector<HTMLButtonElement>("[data-save]");
     if (save) save.disabled = this.saving || this.deleting;
-    status.textContent = state.saveStatus === "saving" ? "保存中…" :
+    status.textContent = state.saveStatus === "saving" ? "保存中…" : this.saveConflict ?
+      "別の場所で文書が変更または削除されたため保存できません。編集内容は未保存です。必要なら本文をコピーし、文書を開き直してください。" :
       state.saveStatus === "error" ? "保存できませんでした。保存を押して再試行してください。" :
       state.isDirty ? "未保存の変更があります。" : state.saveStatus === "saved" ? "保存しました。" : "";
   }
@@ -202,6 +212,7 @@ export class DocumentWorkspace {
     const result = await pending;
     this.saving = false;
     if (this.disposed) return;
+    this.saveConflict = !result.ok && result.error === "conflict";
     this.updateEditorState();
     if (result.ok) await this.refresh();
   }

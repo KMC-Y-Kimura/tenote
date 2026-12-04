@@ -73,3 +73,105 @@ test("書き込み要求が成功しても取引が中断されたら成功扱�
   const result = await repo.get("1");
   strictEqual(result.ok && result.value.text, "保存済み");
 });
+
+test("同じ基準から並行して保存した場合、最初の保存だけが成功する", async () => {
+  const first = new IndexedDbDocumentRepository("test-atomic-conflict");
+  const second = new IndexedDbDocumentRepository("test-atomic-conflict");
+  const doc = { id: "1", title: "", text: "原文", spans: [], updatedAt: "2026-01-01T00:00:00Z" };
+  strictEqual((await first.saveIfUnchanged(doc, null)).ok, true);
+  const writes = await Promise.all([
+    first.saveIfUnchanged({ ...doc, text: "先行" }, doc),
+    second.saveIfUnchanged({ ...doc, text: "後続" }, doc),
+  ]);
+  strictEqual(writes.filter((result) => result.ok).length, 1);
+  strictEqual(writes.filter((result) => !result.ok && result.error === "conflict").length, 1);
+  const saved = await first.get("1");
+  strictEqual(saved.ok && saved.value.text, writes[0].ok ? "先行" : "後続");
+  deepStrictEqual(await second.saveIfUnchanged({ ...doc, text: "衝突" }, doc), { ok: false, error: "conflict" });
+  await first.delete("1");
+  deepStrictEqual(await second.saveIfUnchanged({ ...doc, text: "再作成" }, doc), { ok: false, error: "conflict" });
+});
+
+test("新規の同じ ID や異なる属性の文書は上書きしない", async () => {
+  const repo = new IndexedDbDocumentRepository("test-atomic-create");
+  const doc = { id: "1", title: "", text: "あ", spans: [{ start: 0, end: 1, kind: "typed" as const, speed: "fast" as const }], updatedAt: "2026-01-01T00:00:00Z" };
+  strictEqual((await repo.saveIfUnchanged(doc, null)).ok, true);
+  deepStrictEqual(await repo.saveIfUnchanged(doc, null), { ok: false, error: "conflict" });
+  const stale = { ...doc, spans: [{ ...doc.spans[0], speed: "slow" as const }] };
+  deepStrictEqual(await repo.saveIfUnchanged({ ...doc, text: "い" }, stale), { ok: false, error: "conflict" });
+  deepStrictEqual(await repo.saveIfUnchanged(doc, { ...doc, id: "2" }), { ok: false, error: "invalid_data" });
+});
+
+test("条件付き保存も書き込み中断時は既存の内容を維持する", async () => {
+  const repo = new IndexedDbDocumentRepository("test-atomic-abort");
+  const doc = { id: "1", title: "", text: "元", spans: [], updatedAt: "2026-01-01T00:00:00Z" };
+  strictEqual((await repo.saveIfUnchanged(doc, null)).ok, true);
+  const originalPut = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (value, key) {
+    const request = originalPut.call(this, value, key);
+    request.addEventListener("success", () => this.transaction.abort(), { once: true });
+    return request;
+  };
+  try {
+    deepStrictEqual(await repo.saveIfUnchanged({ ...doc, text: "変更" }, doc), { ok: false, error: "unavailable" });
+  } finally {
+    IDBObjectStore.prototype.put = originalPut;
+  }
+  const saved = await repo.get(doc.id);
+  strictEqual(saved.ok && saved.value.text, "元");
+});
+
+test("条件付き保存の開始後に渡した文書や基準を変更しても保存内容は変わらない", async () => {
+  const repo = new IndexedDbDocumentRepository("test-atomic-snapshot");
+  const original = { id: "1", title: "", text: "あ", spans: [{ start: 0, end: 1, kind: "typed" as const, speed: "fast" as const }], updatedAt: "2026-01-01T00:00:00Z" };
+  strictEqual((await repo.saveIfUnchanged(original, null)).ok, true);
+  const expected = structuredClone(original);
+  const updated = { ...original, text: "い", spans: structuredClone(original.spans) };
+  const pending = repo.saveIfUnchanged(updated, expected);
+  updated.text = "変更後";
+  updated.spans[0].end = 2;
+  expected.text = "別の基準";
+  strictEqual((await pending).ok, true);
+  const result = await repo.get("1");
+  strictEqual(result.ok && result.value.text, "い");
+  strictEqual(result.ok && result.value.spans[0].end, 1);
+});
+
+test("別タブの保存と削除が競合した場合、先に確定した操作だけを反映する", async () => {
+  const first = new IndexedDbDocumentRepository("test-save-delete-conflict");
+  const second = new IndexedDbDocumentRepository("test-save-delete-conflict");
+  const doc = { id: "1", title: "", text: "原文", spans: [], updatedAt: "2026-01-01T00:00:00Z" };
+  strictEqual((await first.saveIfUnchanged(doc, null)).ok, true);
+  const [saved, deleted] = await Promise.all([
+    first.saveIfUnchanged({ ...doc, text: "更新後" }, doc),
+    second.deleteIfUnchanged(doc),
+  ]);
+  strictEqual(Number(saved.ok) + Number(deleted.ok), 1);
+  if (saved.ok) {
+    deepStrictEqual(deleted, { ok: false, error: "conflict" });
+    const result = await first.get("1");
+    strictEqual(result.ok && result.value.text, "更新後");
+  } else {
+    deepStrictEqual(saved, { ok: false, error: "conflict" });
+    strictEqual((await first.get("1")).ok, false);
+  }
+});
+
+test("条件付き削除も処理が中断されたら成功扱いにしない", async () => {
+  const repo = new IndexedDbDocumentRepository("test-atomic-delete-abort");
+  const doc = { id: "1", title: "", text: "残る文書", spans: [], updatedAt: "2026-01-01T00:00:00Z" };
+  strictEqual((await repo.saveIfUnchanged(doc, null)).ok, true);
+  const originalDelete = IDBObjectStore.prototype.delete;
+  IDBObjectStore.prototype.delete = function (key) {
+    const request = originalDelete.call(this, key);
+    request.addEventListener("success", () => this.transaction.abort(), { once: true });
+    return request;
+  };
+  try {
+    deepStrictEqual(await repo.deleteIfUnchanged(doc), { ok: false, error: "unavailable" });
+  } finally {
+    IDBObjectStore.prototype.delete = originalDelete;
+  }
+  const saved = await repo.get("1");
+  strictEqual(saved.ok && saved.value.text, "残る文書");
+});

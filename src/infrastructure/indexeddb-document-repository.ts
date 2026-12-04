@@ -1,4 +1,7 @@
-import type { DocumentRepository, Result, TenoteDocument } from "../contracts/document.ts";
+import type { Result, TenoteDocument } from "../contracts/document.ts";
+import { cloneDocument } from "../core/clone-document.ts";
+import { sameDocument } from "../core/checked-document-repository.ts";
+import type { CheckedDeleteResult, CheckedDocumentRepository, CheckedSaveResult } from "../core/checked-document-repository.ts";
 
 const storeName = "documents";
 const kinds = new Set(["typed", "pasted", "unknown"]);
@@ -35,7 +38,7 @@ function isDocument(value: unknown): value is TenoteDocument {
 }
 
 /** 同じブラウザの保存領域を使用する。書き込み確定後にのみ成功を返す。 */
-export class IndexedDbDocumentRepository implements DocumentRepository {
+export class IndexedDbDocumentRepository implements CheckedDocumentRepository {
   private readonly databaseName: string;
 
   constructor(databaseName = "tenote") {
@@ -91,6 +94,39 @@ export class IndexedDbDocumentRepository implements DocumentRepository {
     return this.run("readwrite", (store) => store.put(snapshot), () => ({ ok: true, value: snapshot }));
   }
 
+  async saveIfUnchanged(document: TenoteDocument, expected: TenoteDocument | null): Promise<CheckedSaveResult> {
+    if (!isDocument(document) || (expected !== null && (!isDocument(expected) || expected.id !== document.id))) {
+      return { ok: false, error: "invalid_data" };
+    }
+    const snapshot = cloneDocument(document);
+    const baseline = expected === null ? null : cloneDocument(expected);
+    let db: IDBDatabase | undefined;
+    try {
+      db = await this.open();
+      return await new Promise<CheckedSaveResult>((resolve) => {
+        const transaction = db!.transaction(storeName, "readwrite");
+        const store = transaction.objectStore(storeName);
+        const request = store.get(snapshot.id);
+        let outcome: "saved" | "conflict" | "invalid_data" = "conflict";
+        request.onsuccess = () => {
+          const existing: unknown = request.result;
+          if (existing !== undefined && !isDocument(existing)) {
+            outcome = "invalid_data";
+          } else if (baseline === null ? existing === undefined : existing !== undefined && sameDocument(existing as TenoteDocument, baseline)) {
+            store.put(snapshot);
+            outcome = "saved";
+          }
+        };
+        transaction.oncomplete = () => resolve(outcome === "saved" ? { ok: true, value: snapshot } : { ok: false, error: outcome });
+        transaction.onabort = transaction.onerror = () => resolve({ ok: false, error: "unavailable" });
+      });
+    } catch {
+      return { ok: false, error: "unavailable" };
+    } finally {
+      db?.close();
+    }
+  }
+
   async delete(id: string): Promise<Result<void>> {
     let db: IDBDatabase | undefined;
     try {
@@ -105,6 +141,36 @@ export class IndexedDbDocumentRepository implements DocumentRepository {
           if (found) store.delete(id);
         };
         transaction.oncomplete = () => resolve(found ? { ok: true, value: undefined } : { ok: false, error: "not_found" });
+        transaction.onabort = transaction.onerror = () => resolve({ ok: false, error: "unavailable" });
+      });
+    } catch {
+      return { ok: false, error: "unavailable" };
+    } finally {
+      db?.close();
+    }
+  }
+
+  async deleteIfUnchanged(expected: TenoteDocument): Promise<CheckedDeleteResult> {
+    if (!isDocument(expected)) return { ok: false, error: "invalid_data" };
+    const baseline = cloneDocument(expected);
+    let db: IDBDatabase | undefined;
+    try {
+      db = await this.open();
+      return await new Promise<CheckedDeleteResult>((resolve) => {
+        const transaction = db!.transaction(storeName, "readwrite");
+        const store = transaction.objectStore(storeName);
+        const request = store.get(baseline.id);
+        let outcome: "deleted" | "conflict" | "invalid_data" = "conflict";
+        request.onsuccess = () => {
+          const existing: unknown = request.result;
+          if (existing !== undefined && !isDocument(existing)) {
+            outcome = "invalid_data";
+          } else if (existing !== undefined && sameDocument(existing as TenoteDocument, baseline)) {
+            store.delete(baseline.id);
+            outcome = "deleted";
+          }
+        };
+        transaction.oncomplete = () => resolve(outcome === "deleted" ? { ok: true, value: undefined } : { ok: false, error: outcome });
         transaction.onabort = transaction.onerror = () => resolve({ ok: false, error: "unavailable" });
       });
     } catch {

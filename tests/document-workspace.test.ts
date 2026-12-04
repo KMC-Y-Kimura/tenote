@@ -7,6 +7,7 @@ import { DocumentWorkspace } from "../src/ui/documents/document-workspace.ts";
 import { IndexedDbDocumentRepository } from "../src/infrastructure/indexeddb-document-repository.ts";
 import { MemoryDocumentRepository } from "../src/infrastructure/memory-document-repository.ts";
 import type { Result, TenoteDocument } from "../src/contracts/document.ts";
+import type { CheckedDeleteResult } from "../src/core/checked-document-repository.ts";
 
 const delay = () => new Promise((resolve) => setTimeout(resolve, 10));
 
@@ -67,10 +68,10 @@ test("読み込み中の編集を失わず、削除中の編集も未保存と�
   window.document.body.append(root);
   const doc: TenoteDocument = { id: "1", title: "文書", text: "A", spans: [], updatedAt: "2026-01-01T00:00:00.000Z" };
   let finishGet: ((value: Result<TenoteDocument>) => void) | null = null;
-  let finishDelete: ((value: Result<void>) => void) | null = null;
+  let finishDelete: ((value: CheckedDeleteResult) => void) | null = null;
   class SlowRepository extends MemoryDocumentRepository {
     override async get(): Promise<Result<TenoteDocument>> { return new Promise((resolve) => { finishGet = resolve; }); }
-    override async delete(): Promise<Result<void>> { return new Promise((resolve) => { finishDelete = resolve; }); }
+    override async deleteIfUnchanged(): Promise<CheckedDeleteResult> { return new Promise((resolve) => { finishDelete = resolve; }); }
   }
   const repo = new SlowRepository();
   await repo.save(doc);
@@ -172,9 +173,9 @@ test("削除中は保存を開始できず、削除中の編集は削除後に�
   const doc: TenoteDocument = { id: "1", title: "文書", text: "A", spans: [], updatedAt: "2026-01-01T00:00:00.000Z" };
   let finishDelete: (() => Promise<void>) | null = null;
   class SlowDelete extends MemoryDocumentRepository {
-    override async delete(id: string): Promise<Result<void>> {
+    override async deleteIfUnchanged(expected: TenoteDocument): Promise<CheckedDeleteResult> {
       return new Promise((resolve) => {
-        finishDelete = async () => resolve(await super.delete(id));
+        finishDelete = async () => resolve(await super.deleteIfUnchanged(expected));
       });
     }
   }

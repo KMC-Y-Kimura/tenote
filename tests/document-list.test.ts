@@ -17,7 +17,7 @@ test("文書を識別して開き、削除の取り消し・失敗後の再試�
   let opened = "";
   let attempts = 0;
   const list = new DocumentList(root as unknown as HTMLElement, {
-    onCreate() {}, onOpen(id) { opened = id; },
+    onCreate() {}, onOpen(id) { opened = id; }, onRefresh() {},
     async onDelete(): Promise<Result<void>> {
       attempts++;
       return attempts === 1 ? { ok: false, error: "unavailable" } : { ok: true, value: undefined };

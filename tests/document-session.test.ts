@@ -3,15 +3,16 @@ import { deepStrictEqual, strictEqual } from "node:assert";
 import { DocumentSession } from "../src/core/document-session.ts";
 import { MemoryDocumentRepository } from "../src/infrastructure/memory-document-repository.ts";
 import type { Result, TenoteDocument } from "../src/contracts/document.ts";
+import type { CheckedSaveResult } from "../src/core/checked-document-repository.ts";
 
 const document: TenoteDocument = { id: "1", title: "題", text: "文", spans: [], updatedAt: "2026-01-01T00:00:00.000Z" };
 
 test("保存失敗は未保存のまま通知し、再試行できる", async () => {
   class FailOnce extends MemoryDocumentRepository {
     failed = false;
-    override async save(doc: TenoteDocument): Promise<Result<TenoteDocument>> {
+    override async saveIfUnchanged(doc: TenoteDocument, expected: TenoteDocument | null): Promise<CheckedSaveResult> {
       if (!this.failed) { this.failed = true; return { ok: false, error: "unavailable" }; }
-      return super.save(doc);
+      return super.saveIfUnchanged(doc, expected);
     }
   }
   const session = new DocumentSession(new FailOnce());
@@ -27,7 +28,7 @@ test("保存失敗は未保存のまま通知し、再試行できる", async ()
 test("保存中の追加編集は保存済みとせず、別文書の状態に古い結果を反映しない", async () => {
   let finish: ((result: Result<TenoteDocument>) => void) | undefined;
   class Deferred extends MemoryDocumentRepository {
-    override async save(): Promise<Result<TenoteDocument>> {
+    override async saveIfUnchanged(): Promise<CheckedSaveResult> {
       return new Promise((resolve) => { finish = resolve; });
     }
   }
@@ -66,4 +67,46 @@ test("編集状態は呼び出し側や取得した状態の変更から独立�
   await session.save();
   const stored = await repo.get("1");
   strictEqual(stored.ok && stored.value.spans[0].speed, "fast");
+});
+
+test("別の編集者が先に保存したときは未保存の内容を保持する", async () => {
+  const repo = new MemoryDocumentRepository();
+  await repo.save(document);
+  const first = new DocumentSession(repo);
+  const second = new DocumentSession(repo);
+  first.setDocument(document);
+  second.setDocument(document);
+  first.update({ ...document, text: "先の編集" });
+  second.update({ ...document, text: "後の編集" });
+  strictEqual((await first.save()).ok, true);
+  deepStrictEqual(await second.save(), { ok: false, error: "conflict" });
+  strictEqual(second.snapshot().document?.text, "後の編集");
+  strictEqual(second.snapshot().isDirty, true);
+  strictEqual(second.snapshot().saveStatus, "error");
+  const saved = await repo.get(document.id);
+  strictEqual(saved.ok && saved.value.text, "先の編集");
+});
+
+test("保存中の編集を次の保存で正しい基準と比較する", async () => {
+  let finish: (() => void) | undefined;
+  class Deferred extends MemoryDocumentRepository {
+    override async saveIfUnchanged(doc: TenoteDocument, expected: TenoteDocument | null): Promise<CheckedSaveResult> {
+      await new Promise<void>((resolve) => { finish = resolve; });
+      return super.saveIfUnchanged(doc, expected);
+    }
+  }
+  const repo = new Deferred();
+  const session = new DocumentSession(repo);
+  session.setDocument(document, true);
+  const pending = session.save();
+  session.update({ ...document, text: "保存中の追加" });
+  finish!();
+  strictEqual((await pending).ok, true);
+  strictEqual(session.snapshot().isDirty, true);
+  const next = session.save();
+  finish!();
+  strictEqual((await next).ok, true);
+  const saved = await repo.get(document.id);
+  strictEqual(saved.ok && saved.value.text, "保存中の追加");
+  strictEqual(session.snapshot().isDirty, false);
 });
