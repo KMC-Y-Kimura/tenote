@@ -36,9 +36,6 @@
 - [ ] R1-006 文書の保存と復旧の方針を決める @suzukihinata-dev ([#8](https://github.com/suzukihinata-dev/tenote/issues/8))
   - 完了条件：文書数、保存先、保存期間、保存操作・自動保存、障害時の復旧範囲、削除後の復旧可否、アカウント・端末間同期の要否を記載する。
   - 状況：Neon 保存を前提とする。保存期間、保存操作、復旧、認証と同期は未決定。
-- [ ] R1-007 入力速度の測定方法と表示区分を決める @suzukihinata-dev ([#9](https://github.com/suzukihinata-dev/tenote/issues/9))
-  - 完了条件：測定単位、区分の境界・色、最初の入力と長時間中断後の扱いを記載し、境界値の確認方法を定める。
-  - 状況：共同担当者の 200 / 500 / 5,000 ms の暫定案を採用。画面接続と実環境での見え方は未確認。
 - [ ] R1-008 入力方式ごとの属性の扱いを検証して決める @KMC-Y-Kimura ([#10](https://github.com/suzukihinata-dev/tenote/issues/10))
   - 完了条件：日本語変換、貼り付け、音声入力などを対象環境で検証し、測定不能・入力元不明の場合を含めた扱いを記載する。
 - [ ] R1-009 詳細な操作履歴の保存と再生の要否を決める @suzukihinata-dev ([#11](https://github.com/suzukihinata-dev/tenote/issues/11))
