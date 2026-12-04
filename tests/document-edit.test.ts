@@ -57,6 +57,9 @@ test("入力・貼り付け・削除を本文と属性ごと戻し、やり直�
   const snapshot = history.snapshot();
   snapshot.spans.length = 0;
   strictEqual(history.snapshot().spans.length > 0, true);
+  const anotherSnapshot = history.snapshot();
+  anotherSnapshot.spans[0].speed = "unknown";
+  strictEqual(history.snapshot().spans[0].speed, "fast");
 });
 
 test("同じ属性が隣接する連続入力では範囲をまとめる", () => {
@@ -105,4 +108,27 @@ test("様々な位置への連続編集でも各文字の属性が維持され�
     }
     deepStrictEqual(actual, units.map((unit) => unit.attribute), `属性: step ${step}`);
   }
+});
+
+test("履歴の上限を越えた後も本文・属性・題名を正確に復元する", () => {
+  const base: TenoteDocument = { ...original(), title: "開始", text: "あ😀Z", spans: [
+    { start: 3, end: 4, kind: "unknown", speed: "unknown" },
+    { start: 0, end: 1, kind: "typed", speed: "medium" },
+    { start: 1, end: 3, kind: "pasted", speed: "unknown" },
+  ] };
+  const states: TenoteDocument[] = [base];
+  const history = new DocumentHistory(base);
+  for (let index = 1; index <= 105; index++) {
+    const state: TenoteDocument = { ...base, title: `題${index}`, text: `文${index}😀`, spans: [
+      { start: 0, end: 1, kind: "typed", speed: index % 2 ? "fast" : "slow" },
+      { start: 1, end: 2, kind: "unknown", speed: "unknown" },
+      { start: 2, end: `文${index}😀`.length, kind: "pasted", speed: "unknown" },
+    ] };
+    states.push(state);
+    history.apply(state);
+  }
+  for (let index = 104; index >= 5; index--) deepStrictEqual(history.undo(), states[index]);
+  strictEqual(history.undo(), null);
+  for (let index = 6; index <= 105; index++) deepStrictEqual(history.redo(), states[index]);
+  strictEqual(history.redo(), null);
 });

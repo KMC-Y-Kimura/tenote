@@ -48,3 +48,22 @@ test("保存中の追加編集は保存済みとせず、別文書の状態に�
   strictEqual(session.snapshot().document?.id, "2");
   strictEqual(session.snapshot().saveStatus, "idle");
 });
+
+test("編集状態は呼び出し側や取得した状態の変更から独立する", async () => {
+  const repo = new MemoryDocumentRepository();
+  const session = new DocumentSession(repo);
+  const input: TenoteDocument = { ...document, text: "ab", spans: [{ start: 0, end: 1, kind: "typed", speed: "fast" }] };
+  session.setDocument(input, true);
+  input.spans[0].speed = "slow";
+  strictEqual(session.snapshot().document?.spans[0].speed, "fast");
+  const output = session.snapshot();
+  output.document!.spans[0].end = 2;
+  strictEqual(session.snapshot().document?.spans[0].end, 1);
+  const next = session.snapshot().document!;
+  session.update(next);
+  next.spans[0].speed = "slow";
+  strictEqual(session.snapshot().document?.spans[0].speed, "fast");
+  await session.save();
+  const stored = await repo.get("1");
+  strictEqual(stored.ok && stored.value.spans[0].speed, "fast");
+});

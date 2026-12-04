@@ -1,5 +1,6 @@
 import type { DocumentRepository, Result, TenoteDocument } from "../contracts/document.ts";
 import type { EditorState } from "../contracts/editor.ts";
+import { cloneDocument } from "./clone-document.ts";
 
 /** 単一文書の編集中状態と保存結果を管理する。画面に依存しない。 */
 export class DocumentSession {
@@ -14,14 +15,14 @@ export class DocumentSession {
   }
 
   snapshot(): EditorState {
-    return structuredClone(this.state);
+    return { ...this.state, document: this.state.document ? cloneDocument(this.state.document) : null };
   }
 
   /** 未保存の変更を破棄するかどうかは呼び出し側が確認する。 */
   setDocument(document: TenoteDocument, isNew = false): void {
     this.sessionId++;
     this.revision = 0;
-    this.state = { document: structuredClone(document), isDirty: isNew, saveStatus: "idle" };
+    this.state = { document: cloneDocument(document), isDirty: isNew, saveStatus: "idle" };
   }
 
   clear(): void {
@@ -35,14 +36,14 @@ export class DocumentSession {
       throw new Error("現在開いている文書を更新してください");
     }
     this.revision++;
-    this.state.document = structuredClone(document);
+    this.state.document = cloneDocument(document);
     this.state.isDirty = true;
     if (!this.saving) this.state.saveStatus = "idle";
   }
 
   async save(): Promise<Result<TenoteDocument>> {
     if (!this.state.document || this.saving) return { ok: false, error: "unavailable" };
-    const document = structuredClone(this.state.document);
+    const document = cloneDocument(this.state.document);
     const sessionId = this.sessionId;
     const revision = this.revision;
     this.saving = true;
