@@ -110,3 +110,58 @@ test("保存中の編集を次の保存で正しい基準と比較する", async
   strictEqual(saved.ok && saved.value.text, "保存中の追加");
   strictEqual(session.snapshot().isDirty, false);
 });
+
+test("競合した編集を属性ごと別文書へ保存し、元文書の状態を維持する", async () => {
+  const repo = new MemoryDocumentRepository();
+  const original: TenoteDocument = { ...document, text: "元", spans: [{ start: 0, end: 1, kind: "typed", speed: "fast" }] };
+  await repo.save(original);
+  const session = new DocumentSession(repo);
+  session.setDocument(original);
+  session.update({ ...original, text: "編", spans: [{ start: 0, end: 1, kind: "pasted", speed: "unknown" }] });
+  await repo.save({ ...original, text: "別" });
+  deepStrictEqual(await session.save(), { ok: false, error: "conflict" });
+  const result = await session.saveCopy("copy-1", "2026-01-02T00:00:00.000Z");
+  strictEqual(result.ok, true);
+  const copy = await repo.get("copy-1");
+  strictEqual(copy.ok && copy.value.text, "編");
+  deepStrictEqual(copy.ok && copy.value.spans, [{ start: 0, end: 1, kind: "pasted", speed: "unknown" }]);
+  strictEqual(copy.ok && copy.value.title, "題（コピー）");
+  const originalSaved = await repo.get(original.id);
+  strictEqual(originalSaved.ok && originalSaved.value.text, "別");
+  strictEqual(session.snapshot().document?.id, original.id);
+  strictEqual(session.snapshot().isDirty, true);
+  deepStrictEqual(await session.save(), { ok: false, error: "conflict" });
+  deepStrictEqual(await session.saveCopy("copy-1", original.updatedAt), { ok: false, error: "conflict" });
+  strictEqual(session.snapshot().document?.text, "編");
+});
+
+test("別文書として保存中に編集しても保存時点と現在の内容を区別する", async () => {
+  let finish: (() => void) | undefined;
+  class Deferred extends MemoryDocumentRepository {
+    override async saveIfUnchanged(doc: TenoteDocument, expected: TenoteDocument | null): Promise<CheckedSaveResult> {
+      await new Promise<void>((resolve) => { finish = resolve; });
+      return super.saveIfUnchanged(doc, expected);
+    }
+  }
+  const repo = new Deferred();
+  const session = new DocumentSession(repo);
+  session.setDocument(document, true);
+  const pending = session.saveCopy("copy-1", document.updatedAt);
+  session.update({ ...document, text: "保存中の追加" });
+  finish!();
+  strictEqual((await pending).ok, true);
+  const copy = await repo.get("copy-1");
+  strictEqual(copy.ok && copy.value.text, "文");
+  strictEqual(session.snapshot().document?.text, "保存中の追加");
+  strictEqual(session.snapshot().isDirty, true);
+});
+
+test("未変更の文書をコピーしても元文書を未保存にしない", async () => {
+  const repo = new MemoryDocumentRepository();
+  await repo.save(document);
+  const session = new DocumentSession(repo);
+  session.setDocument(document);
+  strictEqual((await session.saveCopy("copy-1", document.updatedAt)).ok, true);
+  strictEqual(session.snapshot().isDirty, false);
+  strictEqual(session.snapshot().document?.id, document.id);
+});
