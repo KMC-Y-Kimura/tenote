@@ -1,4 +1,4 @@
-import type { InputKind, SpeedBand, TenoteDocument } from "../contracts/document.ts";
+import type { InputKind, SpeedBand, TenoteDocument, TextSpan } from "../contracts/document.ts";
 import { cloneDocument } from "./clone-document.ts";
 
 const kinds: InputKind[] = ["typed", "pasted", "unknown"];
@@ -14,18 +14,22 @@ interface HistorySnapshot {
   attributes: Uint8Array;
 }
 
+function validateSpan(span: TextSpan, textLength: number): void {
+  if (!kinds.includes(span.kind) || !speeds.includes(span.speed) || !Number.isInteger(span.start) ||
+      !Number.isInteger(span.end) || span.start < 0 || span.start >= span.end || span.end > textLength) {
+    throw new Error("履歴に保存する入力属性が不正です");
+  }
+}
+
 /** 範囲を数値の配列で保持し、多数の履歴によるオブジェクトの増加を抑える。 */
 function pack(document: TenoteDocument): HistorySnapshot {
   const starts = new Uint32Array(document.spans.length);
   const ends = new Uint32Array(document.spans.length);
   const attributes = new Uint8Array(document.spans.length);
   document.spans.forEach((span, index) => {
+    validateSpan(span, document.text.length);
     const kind = kinds.indexOf(span.kind);
     const speed = speeds.indexOf(span.speed);
-    if (kind < 0 || speed < 0 || !Number.isInteger(span.start) || !Number.isInteger(span.end) ||
-        span.start < 0 || span.start >= span.end || span.end > document.text.length) {
-      throw new Error("履歴に保存する入力属性が不正です");
-    }
     starts[index] = span.start;
     ends[index] = span.end;
     attributes[index] = kind * speeds.length + speed;
@@ -51,6 +55,7 @@ export class DocumentHistory {
   private future: HistorySnapshot[] = [];
 
   constructor(initial: TenoteDocument) {
+    initial.spans.forEach((span) => validateSpan(span, initial.text.length));
     this.current = cloneDocument(initial);
   }
 
@@ -60,8 +65,11 @@ export class DocumentHistory {
 
   apply(next: TenoteDocument): void {
     if (next.id !== this.current.id) throw new Error("別の文書を同じ編集履歴に追加できません");
-    const previous = pack(this.current);
+    // 不正な次状態を受け入れると、その後の undo で現在状態を保存できなくなる。
+    // 先に検証・複製し、失敗時は現在状態と履歴を変えない。
+    next.spans.forEach((span) => validateSpan(span, next.text.length));
     const current = cloneDocument(next);
+    const previous = pack(this.current);
     this.past.push(previous);
     if (this.past.length > DocumentHistory.limit) this.past.shift();
     this.current = current;

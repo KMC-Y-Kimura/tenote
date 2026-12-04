@@ -132,3 +132,17 @@ test("履歴の上限を越えた後も本文・属性・題名を正確に復�
   for (let index = 6; index <= 105; index++) deepStrictEqual(history.redo(), states[index]);
   strictEqual(history.redo(), null);
 });
+
+test("不正な編集状態を拒否し、元に戻す・やり直す履歴を壊さない", () => {
+  const start = original();
+  const history = new DocumentHistory(start);
+  const changed = replaceText(start, 0, 0, "X", typed);
+  history.apply(changed);
+  deepStrictEqual(history.undo(), start);
+  const invalid = { ...start, spans: [{ start: 0, end: start.text.length + 1, ...typed }] };
+  throws(() => history.apply(invalid), /入力属性が不正/);
+  deepStrictEqual(history.snapshot(), start);
+  deepStrictEqual(history.redo(), changed);
+  deepStrictEqual(history.undo(), start);
+  throws(() => new DocumentHistory(invalid), /入力属性が不正/);
+});
