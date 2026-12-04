@@ -19,3 +19,5 @@
 ```
 
 ## タスク
+
+- [ ] R1-003 tenoteの要件定義書を作成する @suzukihinata-dev
