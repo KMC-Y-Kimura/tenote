@@ -64,3 +64,22 @@ test("本文の変化がなければ新しい履歴を作らない", () => {
   deepStrictEqual(session.apply(initial.text, initial.text, null), initial);
   strictEqual(session.undo(), null);
 });
+
+test("同じ文字列の貼り直しは入力元を更新し、属性ごと元に戻せる", () => {
+  const session = new EditOperationSession(initial);
+  const edited = session.apply(initial.text, initial.text, {
+    start: 0, end: 2, text: "ab", kind: "pasted", speed: "unknown",
+  });
+  deepStrictEqual(edited.spans, [{ start: 0, end: 5, kind: "pasted", speed: "unknown" }]);
+  deepStrictEqual(session.undo(), initial);
+  deepStrictEqual(session.redo(), edited);
+});
+
+test("同じ文字列でも置換結果が一致しなければ拒否する", () => {
+  const session = new EditOperationSession(initial);
+  throws(() => session.apply(initial.text, initial.text, {
+    start: 0, end: 1, text: "X", kind: "pasted", speed: "unknown",
+  }), /一致しません/);
+  deepStrictEqual(session.snapshot(), initial);
+  strictEqual(session.undo(), null);
+});

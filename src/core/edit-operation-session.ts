@@ -30,7 +30,7 @@ export class EditOperationSession {
   apply(before: string, after: string, edit: ConfirmedEdit | null): TenoteDocument {
     const current = this.history.snapshot();
     if (before !== current.text) throw new Error("操作前の本文が編集中の文書と一致しません");
-    if (before === after) return current;
+    if (before === after && edit === null) return current;
 
     let next: TenoteDocument;
     if (edit === null) {
@@ -39,6 +39,8 @@ export class EditOperationSession {
       next = replaceText(current, edit.start, edit.end, edit.text, { kind: edit.kind, speed: edit.speed });
       if (next.text !== after) throw new Error("置換結果が操作後の本文と一致しません");
     }
+    // 同じ文字列への貼り直しでも入力元が変わる。本文だけで変更を判定しない。
+    if (before === after && JSON.stringify(current.spans) === JSON.stringify(next.spans)) return current;
     this.history.apply(next);
     return this.history.snapshot();
   }
