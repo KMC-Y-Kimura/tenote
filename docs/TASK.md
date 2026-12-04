@@ -62,6 +62,7 @@
   - 対応要件：FR-04、FR-07。完了条件：文中に複数行を貼り付けた際、貼り付け範囲を直接入力と区別できる。
 - [ ] R1-019 元に戻す・やり直す操作に入力属性を対応させる @suzukihinata-dev ([#21](https://github.com/suzukihinata-dev/tenote/issues/21))
   - 対応要件：FR-05。完了条件：入力、貼り付け、削除の各操作を元に戻し、やり直した際に本文と属性が対応する。
+  - 状況：本文・属性を一体として保持する編集履歴の部品とテストを追加。編集画面との接続は未完了。
 - [ ] R1-020 入力速度に応じた文字表示を実装する @KMC-Y-Kimura ([#22](https://github.com/suzukihinata-dev/tenote/issues/22))
   - 対応要件：FR-06。完了条件：R1-007 で決めた区分の境界とその前後で、定義どおりの表示になる。
 - [ ] R1-021 入力速度や入力元が不明な範囲の表示を実装する @KMC-Y-Kimura ([#23](https://github.com/suzukihinata-dev/tenote/issues/23))
@@ -70,6 +71,7 @@
   - 対応要件：FR-09。完了条件：色以外の手段でも区分を確認でき、表示が執筆者や心情の証明ではないことを画面で確認できる。
 - [ ] R1-023 本文編集時に変更されていない範囲の属性を維持する @suzukihinata-dev ([#25](https://github.com/suzukihinata-dev/tenote/issues/25))
   - 対応要件：FR-10。完了条件：途中を置換しても前後の属性が維持され、置換部分には新しい操作に応じた属性が付く。
+  - 状況：範囲の置換処理とテストを追加。編集画面との接続は未完了。
 - [ ] R1-024 本文と入力属性の保存・復元を実装する @suzukihinata-dev ([#26](https://github.com/suzukihinata-dev/tenote/issues/26))
   - 対応要件：FR-11。完了条件：保存後に再読み込みして、本文と各範囲の表示を復元できる。R1-006、R1-011 の決定に従う。
 - [ ] R1-025 保存済み文書の一覧と再編集を実装する @suzukihinata-dev ([#27](https://github.com/suzukihinata-dev/tenote/issues/27))
