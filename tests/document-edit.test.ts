@@ -58,3 +58,16 @@ test("入力・貼り付け・削除を本文と属性ごと戻し、やり直�
   snapshot.spans.length = 0;
   strictEqual(history.snapshot().spans.length > 0, true);
 });
+
+test("同じ属性が隣接する連続入力では範囲をまとめる", () => {
+  let doc: TenoteDocument = { ...original(), text: "", spans: [] };
+  for (let index = 0; index < 1000; index++) doc = replaceText(doc, index, index, "a", typed);
+  strictEqual(doc.text.length, 1000);
+  deepStrictEqual(doc.spans, [{ start: 0, end: 1000, ...typed }]);
+  const inserted = replaceText(doc, 500, 500, "b", pasted);
+  deepStrictEqual(inserted.spans, [
+    { start: 0, end: 500, ...typed }, { start: 500, end: 501, ...pasted }, { start: 501, end: 1001, ...typed },
+  ]);
+  const removed = replaceText(inserted, 500, 501, "", typed);
+  deepStrictEqual(removed.spans, [{ start: 0, end: 1000, ...typed }]);
+});

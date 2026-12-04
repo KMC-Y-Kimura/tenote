@@ -163,3 +163,78 @@ test("削除前に開始した一覧取得が遅れても削除済み文書を�
   workspace.destroy();
   await window.happyDOM.close();
 });
+
+test("削除中は保存を開始できず、削除中の編集は削除後に保存できる", async () => {
+  const window = new Window();
+  const root = window.document.createElement("main");
+  window.document.body.append(root);
+  const doc: TenoteDocument = { id: "1", title: "文書", text: "A", spans: [], updatedAt: "2026-01-01T00:00:00.000Z" };
+  let finishDelete: (() => Promise<void>) | null = null;
+  class SlowDelete extends MemoryDocumentRepository {
+    override async delete(id: string): Promise<Result<void>> {
+      return new Promise((resolve) => {
+        finishDelete = async () => resolve(await super.delete(id));
+      });
+    }
+  }
+  const repo = new SlowDelete();
+  await repo.save(doc);
+  let current: TenoteDocument | null = null;
+  let change: ((document: TenoteDocument) => void) | null = null;
+  const workspace = new DocumentWorkspace(root as unknown as HTMLElement, repo, {
+    createId: () => "new", now: () => doc.updatedAt, confirmDiscard: () => true,
+    mountEditor(_root, state, onChange) {
+      current = state.document;
+      change = onChange;
+      return { update(next) { current = next.document; }, destroy() { current = null; } };
+    },
+  });
+  await workspace.refresh();
+  const button = (name: string) => Array.from(root.querySelectorAll("button")).find((item) => item.textContent === name)!;
+  button("文書").click();
+  await delay();
+  root.querySelector<HTMLButtonElement>('[aria-label="「文書」を削除"]')!.click();
+  button("削除する").click();
+  change!({ ...current!, text: "削除中に編集" });
+  strictEqual(button("保存").disabled, true);
+  button("保存").click();
+  strictEqual((await repo.get("1")).ok, true);
+  await finishDelete!();
+  await delay();
+  strictEqual((await repo.get("1")).ok, false);
+  strictEqual(button("保存").disabled, false);
+  button("保存").click();
+  await delay();
+  const result = await repo.get("1");
+  strictEqual(result.ok && result.value.text, "削除中に編集");
+  workspace.destroy();
+  await window.happyDOM.close();
+});
+
+test("古い編集画面から遅れて届いた変更で新しい文書を上書きしない", async () => {
+  const window = new Window();
+  const root = window.document.createElement("main");
+  window.document.body.append(root);
+  let current: TenoteDocument | null = null;
+  const callbacks: ((document: TenoteDocument) => void)[] = [];
+  let id = 0;
+  const workspace = new DocumentWorkspace(root as unknown as HTMLElement, new MemoryDocumentRepository(), {
+    createId: () => String(++id), now: () => "2026-01-01T00:00:00.000Z", confirmDiscard: () => true,
+    mountEditor(_root, state, onChange) {
+      current = state.document;
+      callbacks.push(onChange);
+      return { update(next) { current = next.document; }, destroy() {} };
+    },
+  });
+  await workspace.refresh();
+  const create = () => Array.from(root.querySelectorAll("button")).find((item) => item.textContent === "新しい文書")!.click();
+  create();
+  const previous = current!;
+  create();
+  callbacks[0]({ ...previous, text: "遅れて届いた変更" });
+  strictEqual(current!.id, "2");
+  strictEqual(current!.text, "");
+  workspace.destroy();
+  callbacks[1]({ ...current!, text: "破棄後の変更" });
+  await window.happyDOM.close();
+});

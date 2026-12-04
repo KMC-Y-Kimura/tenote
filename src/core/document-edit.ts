@@ -28,5 +28,14 @@ export function replaceText(
   }
   if (text.length > 0) spans.push({ start, end: start + text.length, ...attribute });
   spans.sort((a, b) => a.start - b.start);
-  return { ...document, text: document.text.slice(0, start) + text + document.text.slice(end), spans };
+  const merged: TextSpan[] = [];
+  for (const span of spans) {
+    const previous = merged[merged.length - 1];
+    if (previous && previous.end === span.start && previous.kind === span.kind && previous.speed === span.speed) {
+      previous.end = span.end;
+    } else {
+      merged.push(span);
+    }
+  }
+  return { ...document, text: document.text.slice(0, start) + text + document.text.slice(end), spans: merged };
 }

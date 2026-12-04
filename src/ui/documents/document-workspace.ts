@@ -30,7 +30,9 @@ export class DocumentWorkspace {
   private editor: WorkspaceEditor | null = null;
   private loading = false;
   private saving = false;
+  private deleting = false;
   private editVersion = 0;
+  private editorGeneration = 0;
   private listRevision = 0;
   private disposed = false;
   private readonly beforeUnload: (event: BeforeUnloadEvent) => void;
@@ -89,6 +91,7 @@ export class DocumentWorkspace {
 
   destroy(): void {
     this.disposed = true;
+    this.editorGeneration++;
     this.root.ownerDocument.defaultView?.removeEventListener("beforeunload", this.beforeUnload);
     this.editor?.destroy();
     this.editor = null;
@@ -96,7 +99,7 @@ export class DocumentWorkspace {
   }
 
   private canLeave(): boolean {
-    return !this.saving && (!this.session.snapshot().isDirty || this.options.confirmDiscard());
+    return !this.saving && !this.deleting && (!this.session.snapshot().isDirty || this.options.confirmDiscard());
   }
 
   private async create(): Promise<void> {
@@ -126,17 +129,21 @@ export class DocumentWorkspace {
   }
 
   private async delete(id: string): Promise<Result<void>> {
-    if (this.loading || this.saving || (this.session.snapshot().document?.id === id && !this.canLeave())) {
+    if (this.loading || this.saving || this.deleting || (this.session.snapshot().document?.id === id && !this.canLeave())) {
       return { ok: false, error: "unavailable" };
     }
     const version = this.editVersion;
+    this.deleting = true;
+    this.updateEditorState();
     const result = await this.call(() => this.repository.delete(id));
+    this.deleting = false;
     if (this.disposed) return result;
     if (result.ok) this.listRevision++;
     if (result.ok && this.session.snapshot().document?.id === id) {
       if (version !== this.editVersion) {
         this.status.textContent = "保存されていた文書を削除しました。削除中の編集は未保存です。";
       } else {
+        this.editorGeneration++;
         this.editor?.destroy();
         this.editor = null;
         this.editorArea.replaceChildren();
@@ -145,10 +152,12 @@ export class DocumentWorkspace {
         this.status.textContent = "文書を削除しました。";
       }
     }
+    this.updateEditorState();
     return result;
   }
 
   private showEditor(): void {
+    const generation = ++this.editorGeneration;
     this.editor?.destroy();
     this.editorArea.replaceChildren();
     this.editorArea.hidden = false;
@@ -164,6 +173,7 @@ export class DocumentWorkspace {
     state.setAttribute("role", "status");
     this.editorArea.append(editorRoot, save, state);
     this.editor = this.options.mountEditor(editorRoot, this.session.snapshot(), (document) => {
+      if (this.disposed || generation !== this.editorGeneration) return;
       this.editVersion++;
       this.session.update({ ...document, updatedAt: this.options.now() });
       this.updateEditorState();
@@ -178,14 +188,14 @@ export class DocumentWorkspace {
     const status = this.editorArea.querySelector<HTMLElement>("[data-save-status]");
     if (!status) return;
     const save = this.editorArea.querySelector<HTMLButtonElement>("[data-save]");
-    if (save) save.disabled = this.saving;
+    if (save) save.disabled = this.saving || this.deleting;
     status.textContent = state.saveStatus === "saving" ? "保存中…" :
       state.saveStatus === "error" ? "保存できませんでした。保存を押して再試行してください。" :
       state.isDirty ? "未保存の変更があります。" : state.saveStatus === "saved" ? "保存しました。" : "";
   }
 
   private async save(): Promise<void> {
-    if (this.saving) return;
+    if (this.saving || this.deleting) return;
     this.saving = true;
     const pending = this.session.save();
     this.updateEditorState();
